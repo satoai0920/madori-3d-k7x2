@@ -95,6 +95,12 @@ body.vr #vrExit{display:block}
 #orist{position:fixed;left:12px;top:88px;z-index:1;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:2px 8px;max-width:calc(100% - 200px)}
 body.vr::after{content:"";position:fixed;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#000;z-index:1;pointer-events:none}
 </style>
+<div id="vig"><i></i><i></i></div>
+<style>
+#vig{position:fixed;inset:0;display:none;pointer-events:none;z-index:1;opacity:0}
+body.vr #vig{display:flex}
+#vig i{flex:1;background:radial-gradient(ellipse 50% 58% at 50% 50%,transparent 40%,#000 100%)}
+</style>
 <canvas id="c"></canvas>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
@@ -420,11 +426,12 @@ mp.addEventListener('pointerdown',e=>{
 
 /* ===== VRモード（左右2画面）とゲームパッド ===== */
 const stereo=new THREE.StereoCamera();stereo.eyeSep=.064;
-let vr=false,padPrev=[],spotI=0,padSt='';
+let vr=false,padPrev=[],spotI=0,padSt='',fS=0,sS=0,snapHeld=false;
 const dzn=v=>Math.abs(v||0)<.15?0:v;
 function setVR(on){
  if(on&&!walking)enterWalk();
  vr=on;recenter=true;document.body.classList.toggle('vr',on);
+ R.setPixelRatio(on?1:Math.min(devicePixelRatio,2));R.shadowMap.needsUpdate=true;
  try{if(on&&!document.fullscreenElement&&document.documentElement.requestFullscreen){document.documentElement.requestFullscreen().then(()=>{try{screen.orientation.lock('landscape').catch(()=>{});}catch(e){}}).catch(()=>{});}
   if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});}catch(e){}
  size();
@@ -496,8 +503,15 @@ function walkStep(dt){
  const G=pad();let run=false;
  if(G){f-=dzn(G.axes[1]);s+=dzn(G.axes[0]);turn-=dzn(G.axes[2])*1.4;P.pitch=Math.max(-1.2,Math.min(1.2,P.pitch-dzn(G.axes[3])*dt*1.6));run=!!(G.buttons[7]&&G.buttons[7].pressed);}
  f=Math.max(-1,Math.min(1,f));s=Math.max(-1,Math.min(1,s));
+ if(vr){/* 酔い対策：右スティックは30°ずつ回るスナップ回転、歩き出し・止まりはなめらかに */
+  const rx=G?dzn(G.axes[2]):0;
+  if(Math.abs(rx)>.6&&!snapHeld){P.yaw-=Math.sign(rx)*Math.PI/6;snapHeld=true;}else if(Math.abs(rx)<.3)snapHeld=false;
+  turn=(keys.has('arrowleft')?1:0)-(keys.has('arrowright')?1:0);
+  const k=Math.min(1,dt*3);fS+=(f-fS)*k;sS+=(s-sS)*k;if(Math.abs(fS)<.01)fS=0;if(Math.abs(sS)<.01)sS=0;f=fS;s=sS;
+ }else{fS=f;sS=s;}
+ {const v=document.getElementById('vig');if(v)v.style.opacity=vr?Math.min(.9,Math.hypot(f,s)*1.3):0;}
  P.yaw+=turn*dt*1.6;
- const sp=SPD*(keys.has('shift')||run?2:1)*dt,sy=Math.sin(P.yaw),cy=Math.cos(P.yaw);
+ const sp=SPD*(vr?.55:1)*(keys.has('shift')||run?2:1)*dt,sy=Math.sin(P.yaw),cy=Math.cos(P.yaw);
  const dx=(-sy*f+cy*s)*sp,dz=(-cy*f-sy*s)*sp;
  if(dx||dz){const n=Math.ceil(Math.hypot(dx,dz)/.05);for(let i=0;i<n;i++)move(dx/n,dz/n);}
  const [gx,gy]=toG(P.x,P.z),t=target(gx,gy);
@@ -511,10 +525,12 @@ const size=()=>{const w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect
 addEventListener('resize',size);size();
 go('bird',true);
 document.getElementById('load').remove();
+R.shadowMap.autoUpdate=false;R.shadowMap.needsUpdate=true;let shUp=false;
 let last=performance.now();
 const loop=()=>{
  const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
- if(walking){walkStep(dt);render();requestAnimationFrame(loop);return;}
+ if(walking){if(!shUp){R.shadowMap.needsUpdate=true;shUp=true;}walkStep(dt);render();requestAnimationFrame(loop);return;}
+ shUp=false;R.shadowMap.needsUpdate=true;
  pad();
  if(tw){const k=Math.min(1,(performance.now()-tw.s)/900),e=k<.5?2*k*k:1-((-2*k+2)**2)/2;
   cam.position.lerpVectors(tw.p0,tw.p1,e);ctl.target.lerpVectors(tw.t0,tw.t1,e);if(k===1)tw=null;}
