@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一条間取り 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eef1,#1b2024);--ink:light-dark(#1a1d20,#eef1f3);--panel:light-dark(rgba(255,255,255,.92),rgba(30,35,40,.92));--line:light-dark(#cdd5db,#3a434b);--acc:#c8502d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans JP",system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;z-index:0}
+header,nav,#load,#map,#mapcap,#joy,#hint{z-index:1}
+header{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;pointer-events:none}
+header>div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;pointer-events:auto;max-width:560px}
+h1{font-size:20px;line-height:1.2;margin:0}
+header p{margin:4px 0 0;font-size:13px;opacity:.8}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:15px;opacity:.7;pointer-events:none}
+</style>
+<div id="load">3Dモデルを読み込み中…</div>
+<header><div><h1>新居の間取り 3D</h1><p>下書き図面（12/6）をもとに作成。ドラッグで回転、ホイールやピンチで拡大できます。窓の高さや天井高などは推定です。</p></div></header>
+<style>
+nav{position:fixed;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;pointer-events:none}
+nav .g{display:flex;flex-wrap:wrap;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:5px;pointer-events:auto}
+nav button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--ink);cursor:pointer}
+nav button:hover{background:light-dark(#eef2f5,#2c343b)}
+nav button[aria-pressed=true]{background:var(--acc);color:#fff}
+nav button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+<nav id="orbitNav">
+ <div class="g"><button id="goWalk" aria-pressed="false" style="background:var(--acc);color:#fff;font-weight:700">歩いて見る</button></div>
+ <div class="g" id="floors">
+  <button data-f="all" aria-pressed="true">外観</button>
+  <button data-f="2">2階</button>
+  <button data-f="1">1階</button>
+ </div>
+ <div class="g" id="views">
+  <button data-v="bird">鳥瞰</button>
+  <button data-v="top">真上</button>
+  <button data-v="ldk">LDKから</button>
+  <button data-v="void">吹抜を見上げる</button>
+ </div>
+ <div class="g">
+  <button id="tFurn" aria-pressed="true">家具</button>
+  <button id="tBal" aria-pressed="true">バルコニー</button>
+ </div>
+</nav>
+<style>
+#walk{display:none}
+body.walking #walk{display:block}
+body.walking #orbitNav{display:none}
+body.walking header p{display:none}
+#wnav{position:fixed;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+#map{position:fixed;top:12px;right:12px;width:150px;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;cursor:crosshair;touch-action:none}
+#mapcap{position:fixed;top:12px;right:170px;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:2px 8px}
+#joy{position:fixed;left:24px;bottom:24px;width:120px;height:120px;border-radius:50%;background:light-dark(rgba(255,255,255,.55),rgba(30,35,40,.55));border:1px solid var(--line);touch-action:none}
+#knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:var(--acc);opacity:.85;pointer-events:none}
+#hint{position:fixed;left:50%;transform:translateX(-50%);top:84px;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 12px;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
+#wnav .g{max-width:230px;justify-content:flex-end}
+@media(max-width:600px){#hint{top:auto;bottom:160px}#map{width:110px}#mapcap{right:130px}}
+@media(max-height:480px){#hint{display:none}#map{width:84px}#mapcap{right:104px}#wnav button{min-height:34px;padding:0 10px}#joy{width:100px;height:100px;left:16px;bottom:16px}#knob{left:25px;top:25px}}
+</style>
+<div id="walk">
+ <canvas id="map" width="300" height="420" aria-label="ミニマップ（タップでその場所へ移動）"></canvas>
+ <div id="mapcap">1階</div>
+ <div id="joy" aria-label="移動スティック"><div id="knob"></div></div>
+ <div id="hint">ドラッグで見回す ／ WASD・矢印キーかスティックで歩く ／ 地図をタップでワープ ／ PS4コントローラー対応</div>
+ <nav id="wnav" style="position:fixed;left:auto">
+  <div class="g" id="spots">
+   <button data-s="genkan">玄関</button>
+   <button data-s="ldk">LDK</button>
+   <button data-s="stair">階段下</button>
+   <button data-s="hall2">2階ホール</button>
+   <button data-s="bed">主寝室</button>
+  </div>
+  <div class="g"><button id="vrBtn">VRモード</button><button id="exitWalk">外から見る</button></div>
+ </nav>
+ <button id="vrExit">VRを終了</button>
+ <div id="padst">コントローラー: 確認中…</div>
+ <div id="orist">傾きセンサー: 確認中…</div>
+</div>
+<style>
+body.vr #walk>*:not(#vrExit),body.vr header{display:none}
+#vrExit{display:none;position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2;font:inherit;font-size:13px;min-height:36px;padding:0 14px;border:0;border-radius:8px;background:rgba(0,0,0,.55);color:#fff}
+body.vr #vrExit{display:block}
+#padst{position:fixed;left:12px;top:60px;z-index:1;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:2px 8px;max-width:calc(100% - 200px)}
+#orist{position:fixed;left:12px;top:88px;z-index:1;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:2px 8px;max-width:calc(100% - 200px)}
+body.vr::after{content:"";position:fixed;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#000;z-index:1;pointer-events:none}
+</style>
+<canvas id="c"></canvas>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const M=0.91, F1=0.45, F2=F1+2.9, H2=2.65, TOP=F2+H2;
+const X=g=>(g-4)*M, Z=g=>(5.5-g)*M;
+const cv=document.getElementById('c');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+R.outputEncoding=THREE.sRGBEncoding;
+const S=new THREE.Scene();
+const dark=matchMedia('(prefers-color-scheme: dark)').matches&&document.documentElement.dataset.theme!=='light'||document.documentElement.dataset.theme==='dark';
+S.background=new THREE.Color(dark?0x1b2024:0xdfe8ee);
+S.fog=new THREE.Fog(S.background,40,90);
+const cam=new THREE.PerspectiveCamera(45,1,0.05,200);
+const ctl=new THREE.OrbitControls(cam,cv);
+ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*0.495;
+
+const hemi=new THREE.HemisphereLight(0xffffff,0x8a8f80,0.75);S.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,0.85);
+sun.position.set(9,16,12);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:1,far:50});
+sun.shadow.bias=-0.0005;
+S.add(sun);
+
+const mat=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.85},o));
+const m={
+ ext:mat(0xf4f4f1),int:mat(0xfbfaf6),wood:mat(0xc9a27a),base:mat(0x9a9d9f),
+ ceil:mat(0xffffff),roof:mat(0x55595c),tile:mat(0x8d8f91),
+ glass:mat(0x9fc6dc,{transparent:true,opacity:.35,roughness:.1,metalness:.1}),
+ door:mat(0x4a4038),sash:mat(0x161718,{roughness:.5}),white:mat(0xffffff,{roughness:.4}),fab:mat(0x8b96a0),
+ bed:mat(0xe9e4da),dark:mat(0x3d3f42),oak:mat(0xb88a5a),grass:mat(0x9db487),
+ stone:mat(0xbfbcb5)
+};
+
+const g1=new THREE.Group(),g2=new THREE.Group(),gR=new THREE.Group(),gB=new THREE.Group(),gF=[],cols=[];
+S.add(g1,g2,gR,gB);
+
+function box(x1,y1,x2,y2,b,t,mt,g,shadow=true){
+ const w=Math.abs(x2-x1)*M,d=Math.abs(y2-y1)*M,h=t-b;
+ const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mt);
+ o.position.set(X((x1+x2)/2),b+h/2,Z((y1+y2)/2));
+ o.castShadow=shadow;o.receiveShadow=true;g.add(o);return o;
+}
+function wall(g,x1,y1,x2,y2,base,h,th,mt,ops=[]){
+ const hor=y1===y2,a=hor?Math.min(x1,x2):Math.min(y1,y2),b=hor?Math.max(x1,x2):Math.max(y1,y2),c=hor?y1:x1,t=th/2;
+ const reg=(ax,ay,bx,by,lo,hi,gl)=>cols.push({x1:X(Math.min(ax,bx)),x2:X(Math.max(ax,bx)),z1:Z(Math.max(ay,by)),z2:Z(Math.min(ay,by)),b:base+lo,t:base+hi,gl,lv:base+lo<F2-.2?1:2});
+ const seg=(s,e,lo,hi,mm=mt,sh=true)=>{if(e-s<1e-3||hi-lo<1e-3)return;
+  if(hor){box(s,c-t,e,c+t,base+lo,base+hi,mm,g,sh);reg(s,c-t,e,c+t,lo,hi);}
+  else{box(c-t,s,c+t,e,base+lo,base+hi,mm,g,sh);reg(c-t,s,c+t,e,lo,hi);}};
+ const pane=(s,e,lo,hi,mm)=>{if(hor){box(s,c-.012,e,c+.012,base+lo,base+hi,mm,g,false);if(mm===m.glass)reg(s,c-.03,e,c+.03,lo,hi,1);}
+  else{box(c-.012,s,c+.012,e,base+lo,base+hi,mm,g,false);if(mm===m.glass)reg(c-.03,s,c+.03,e,lo,hi,1);}};
+ let cur=a-t;
+ [...ops].sort((p,q)=>p[0]-q[0]).forEach(([s,e,lo,hi,k])=>{
+  seg(cur,s,0,h);seg(s,e,0,lo);seg(s,e,hi,h);
+  if(k==='w'){pane(s,e,lo,hi,m.glass);const jw=.05,t2=.05,fr=(p,q,l2,h2)=>hor?box(p,c-t2,q,c+t2,base+l2,base+h2,m.sash,g,false):box(c-t2,p,c+t2,q,base+l2,base+h2,m.sash,g,false);
+   fr(s,s+jw,lo,hi);fr(e-jw,e,lo,hi);fr(s,e,hi-.045,hi);fr(s,e,lo,lo+.045);}
+  if(k==='D')pane(s,e,lo,hi,m.door);
+  if(k==='d'){const jw=.06,t2=t+.02,fr=(p,q,l2,h2)=>hor?box(p,c-t2,q,c+t2,base+l2,base+h2,m.wood,g,false):box(c-t2,p,c+t2,q,base+l2,base+h2,m.wood,g,false);
+   fr(s-jw/2,s+jw/2,lo,hi);fr(e-jw/2,e+jw/2,lo,hi);fr(s-jw/2,e+jw/2,hi,hi+.05);}
+  cur=e;});
+ seg(cur,b+t,0,h);
+}
+const EXT=.17,INT=.12;
+const w1=(x1,y1,x2,y2,o=[])=>wall(g1,x1,y1,x2,y2,0,F2,EXT,m.ext,o.map(p=>[p[0],p[1],p[2]+F1,p[3]+F1,p[4]]));
+const w2=(x1,y1,x2,y2,o=[])=>wall(g2,x1,y1,x2,y2,F2,H2+.45,EXT,m.ext,o);
+const i1=(x1,y1,x2,y2,o=[])=>wall(g1,x1,y1,x2,y2,F1,2.4,INT,m.int,o);
+const i2=(x1,y1,x2,y2,o=[])=>wall(g2,x1,y1,x2,y2,F2,2.4,INT,m.int,o);
+const win=(s,e,lo,hi)=>[s,e,lo,hi,'w'],dr=(s,e,hi=2.0)=>[s,e,0,hi,'d'];
+
+/* 地面・外構 */
+const gnd=new THREE.Mesh(new THREE.PlaneGeometry(120,120),m.grass);
+gnd.rotation.x=-Math.PI/2;gnd.receiveShadow=true;S.add(gnd);
+box(-1.5,-2,9.5,12.6,-0.02,0.01,m.stone,S,false);
+box(5,11,8,12,0,F1-0.16,m.tile,g1);
+box(5.3,11,7.7,11.6,F1-0.16,F1-0.02,m.tile,g1);
+
+/* 1階 床 */
+[[0,0,4,11],[4,1,8,11]].forEach(r=>{box(...r,0,F1-.03,m.base,g1);box(...r,F1-.03,F1,m.wood,g1);});
+box(5.6,10,7,11,F1-.2,F1-.15+.001,m.tile,g1);
+box(0,6,2,8,F1,F1+.005,m.tile,g1,false);
+
+/* 1階 外壁 */
+w1(0,0,4,0,[win(.75,2.75,0,2.05)]);
+w1(4,0,4,1);
+w1(4,1,8,1,[win(5.15,6.9,1.54,2.05)]);
+w1(8,1,8,11,[win(2.4,4.0,0,2.05),win(5.9,7.0,1.24,2.05)]);
+w1(0,11,8,11,[[5.6,6.4,-0.15,2.3,'D']]);
+w1(0,0,0,11,[win(4.6,5.2,1.24,1.7)]);
+
+/* 1階 間仕切り */
+i1(0,9,2,9,[dr(1.2,1.9)]);
+i1(2,9,2,11,[dr(9.3,10.0)]);
+i1(0,8,2,8,[dr(.8,1.6)]);
+i1(0,6,4,6,[dr(3.05,3.9)]);
+i1(2,6,2,9);
+i1(3,6,3,8,[dr(6.2,7.0)]);
+i1(4,9,4,11);i1(5,9,5,11);i1(4,9,5,9,[dr(4.15,4.85)]);
+i1(4,4,4,8);i1(4,8,8,8,[dr(4.25,4.95)]);i1(4,4,8,4);
+i1(7,9,7,11,[dr(9.6,10.6)]);i1(7,8,7,9,[dr(8.1,8.9)]);i1(7,9,8,9);
+
+/* 階段（1階 Y9 から 2階 Y6 へ） */
+for(let i=1;i<=14;i++){const d=3/14,h=(F2-F1)/14;box(2.05,9-i*d,2.95,9-(i-1)*d,F1+(i-1)*h,F1+i*h,m.oak,g1);}
+
+/* 1階 家具 */
+const f1=new THREE.Group();g1.add(f1);gF.push(f1);
+box(.3,3.75,3.0,4.3,F1,F1+.85,m.white,f1);
+box(.1,5.55,2.0,5.95,F1,F1+.9,m.oak,f1);
+box(.1,.2,.45,2.6,F1,F1+.9,m.oak,f1);
+box(1.6,.75,3.0,1.95,F1+.68,F1+.72,m.oak,f1);
+[[1.6,1.95],[3.0,1.95],[1.6,.75],[3.0,.75]].forEach(([x,y])=>box(x-.02,y-.02,x+.02,y+.02,F1,F1+.68,m.dark,f1));
+[[1.35,1.1],[1.35,1.6],[3.25,1.1],[3.25,1.6]].forEach(([x,y])=>box(x-.2,y-.2,x+.2,y+.2,F1,F1+.45,m.dark,f1));
+box(4.85,1.6,5.4,3.4,F1,F1+.42,m.fab,f1);box(4.65,1.6,4.85,3.4,F1,F1+.8,m.fab,f1);
+box(7.6,1.9,7.85,3.1,F1,F1+.4,m.oak,f1);box(7.67,2.0,7.74,3.0,F1+.4,F1+1.05,m.dark,f1);
+box(.15,6.2,1.85,7.8,F1,F1+.55,m.white,f1);
+box(2.1,10.5,3.7,10.95,F1,F1+.85,m.white,f1);
+box(4.25,10.4,4.75,10.95,F1,F1+.45,m.white,f1);
+box(5.05,9.1,5.5,10.95,F1,F1+.9,m.oak,f1);
+box(4.9,5.6,7.1,6.6,F1+.70,F1+.74,m.oak,f1);
+[[4.95,5.65],[7.05,5.65],[4.95,6.55],[7.05,6.55]].forEach(([x,y])=>box(x-.02,y-.02,x+.02,y+.02,F1,F1+.70,m.dark,f1));
+[[5.45,5.2],[6.55,5.2],[5.45,7.0],[6.55,7.0]].forEach(([x,y])=>box(x-.2,y-.2,x+.2,y+.2,F1,F1+.45,m.dark,f1));
+
+/* 2階 床（吹抜と階段部分はあける） */
+[[0,1,2,11],[2,1,3,6],[2,9,3,11],[3,1,4,11],[4,4,8,10]].forEach(r=>{box(...r,F2-.3,F2-.02,m.ceil,g2);box(...r,F2-.02,F2,m.wood,g2);});
+/* 1階の屋根部分（玄関上・LDK張り出し） */
+box(4,10,8,11,F2-.35,F2,m.ext,g2);box(4.7,11,8,12,F2-.35,F2-.05,m.ext,g2);
+box(0,0,4,1,F2-.35,F2,m.ext,g2);
+
+/* 2階 外壁 */
+w2(0,1,8,1,[win(1.15,2.9,.24,2.05),win(5.1,6.9,.97,2.05)]);
+w2(8,1,8,10,[win(2.9,4.3,.97,2.05),win(5.4,6.9,1.24,2.05),win(8.0,8.6,1.24,1.7)]);
+w2(4,10,8,10,[win(5.1,6.9,1.24,2.05)]);
+w2(4,10,4,11);
+w2(0,11,4,11,[win(1.1,1.7,1.24,1.7),win(2.9,3.4,1.4,1.8)]);
+w2(0,1,0,11,[win(4.0,4.6,1.24,1.7)]);
+
+/* 2階 間仕切り */
+i2(0,10,1,10);i2(1,10,1,11,[dr(10.1,10.9)]);
+i2(2,8,2,11,[dr(9.0,9.7)]);i2(2,10,4,10,[dr(2.6,3.4)]);
+i2(0,8,2,8);i2(2,5,2,8);
+i2(0,5,2,5,[dr(.5,1.4)]);i2(2,5,4,5,[dr(3.2,3.95)]);
+i2(4,1,4,4);i2(4,4,4,7,[dr(6.1,6.85)]);i2(4,7,4,10,[dr(7.15,7.9)]);
+i2(4,7,8,7);i2(4,4,8,4);
+wall(g1,4,1,4,4,F1+2.2,F2-F1-2.2,INT,m.int);
+/* 垂れ壁：廊下と玄関ホールの間（トイレと洋室の間） */
+wall(g1,4,8,4,9,F1+2.0,.4,INT,m.int);
+wall(g2,3,6,3,9,F2,.9,.06,m.oak);wall(g2,2,9,3,9,F2,.9,.06,m.oak);
+
+/* 2階 家具 */
+const f2=new THREE.Group();g2.add(f2);gF.push(f2);
+[[.46,2.0],[2.0,3.54]].forEach(([a,b])=>{box(a,1.1,b,1.2,F2,F2+.9,m.oak,f2);box(a,1.2,b,3.34,F2,F2+.45,m.bed,f2);});
+box(4.07,8.05,4.72,9.9,F2,F2+2.0,m.oak,f2);box(4.07,4.1,4.72,6.0,F2,F2+2.0,m.oak,f2);
+box(6.6,8.0,7.9,9.9,F2,F2+.45,m.bed,f2);box(6.6,4.2,7.9,6.1,F2,F2+.45,m.bed,f2);
+box(.1,8.1,.75,9.9,F2+.68,F2+.72,m.oak,f2);
+box(.1,5.2,.4,7.8,F2+1.6,F2+1.65,m.oak,f2);box(1.6,5.2,1.9,7.8,F2+1.6,F2+1.65,m.oak,f2);
+box(2.4,10.4,2.95,10.95,F2,F2+.45,m.white,f2);
+
+/* 屋根 */
+[[0,1,4,11],[4,1,8,10]].forEach(r=>{box(...r,TOP-.05,TOP+.12,m.roof,gR);box(...r,TOP-.08,TOP-.05,m.ceil,gR);});
+
+/* バルコニー手すり */
+wall(gB,0,0,4,0,F2,1.05,EXT,m.ext);wall(gB,0,0,0,1,F2,1.05,EXT,m.ext);wall(gB,4,0,4,1,F2,1.05,EXT,m.ext);
+
+/* 部屋名ラベル */
+const lab=(t,x,y,lv,g,s=1)=>{
+ const c=document.createElement('canvas');c.width=512;c.height=128;const k=c.getContext('2d');
+ k.font='700 54px "Noto Sans JP",sans-serif';k.textAlign='center';k.textBaseline='middle';
+ k.lineWidth=10;k.strokeStyle='rgba(255,255,255,.95)';k.strokeText(t,256,64);k.fillStyle='#24292d';k.fillText(t,256,64);
+ const tx=new THREE.CanvasTexture(c);tx.encoding=THREE.sRGBEncoding;tx.anisotropy=4;
+ const p=new THREE.Mesh(new THREE.PlaneGeometry(2*s,.5*s),new THREE.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false}));
+ p.rotation.x=-Math.PI/2;p.position.set(X(x),lv+.03,Z(y));p.renderOrder=2;g.add(p);
+};
+const L1=[['LDK 18帖',2,2.6],['吹抜の下',6,2.2,.8],['洋室 8帖',6,4.55],['玄関',6.3,9.6,.8],['トイレ',4.5,9.9,.6],['洗面',3,10.2,.7],['浴室',1,7.0,.7],['脱衣室',1,8.5,.7],['WIC',1,10,.7],['シューズクローク',7.5,10.0,.5],['玄関収納',7.5,8.5,.45],['階段下収納',3.5,7.0,.45]];
+const L2=[['主寝室 8帖',2,4.2],['吹抜',6,2.5],['洋室 5帖',6.2,8.5],['洋室(2) 5帖',6.2,5.6],['書斎',1.35,9,.8],['WIC',1,6.5,.8],['トイレ',3,10.5,.6],['ホール',3.5,7.5,.6],['収納',.5,10.5,.5],['バルコニー',2,.5,.7]];
+const fontGo=()=>{
+ L1.forEach(([t,x,y,s])=>lab(t,x,y,F1,g1,s));
+ L2.forEach(([t,x,y,s])=>lab(t,x,y,t==='バルコニー'?F2:F2,t==='バルコニー'?gB:g2,s));
+};
+(document.fonts&&document.fonts.load?document.fonts.load('700 54px "Noto Sans JP"','間取').catch(()=>{}):Promise.resolve()).then(fontGo);
+
+/* 表示切り替え */
+const setF=f=>{
+ g2.visible=f!=='1';gR.visible=f==='all';gB.visible=f!=='1'&&bal;
+ document.querySelectorAll('#floors button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===f));
+ floor=f;
+};
+let floor='all',bal=true;
+const views={
+ bird:[[9,12,16],[0,2.5,0]],
+ top:[[0,26,.01],[0,0,0]],
+ ldk:[[X(.7),F1+1.45,Z(.5)],[X(6),F1+1.6,Z(3.2)]],
+ void:[[X(2.6),F1+1.4,Z(1.4)],[X(6.3),F2+1.8,Z(2.6)]]
+};
+let tw=null;
+const go=(v,inst)=>{
+ const [p,t]=views[v];
+ if(v==='top'&&floor==='all')setF('2');
+ if((v==='ldk'||v==='void')&&floor==='1')setF('all');
+ if(inst||matchMedia('(prefers-reduced-motion:reduce)').matches){cam.position.set(...p);ctl.target.set(...t);ctl.update();return;}
+ tw={p0:cam.position.clone(),t0:ctl.target.clone(),p1:new THREE.Vector3(...p),t1:new THREE.Vector3(...t),s:performance.now()};
+};
+document.getElementById('floors').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setF(b.dataset.f);});
+document.getElementById('views').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.v);});
+document.getElementById('tFurn').addEventListener('click',e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);gF.forEach(g=>g.visible=on);});
+document.getElementById('tBal').addEventListener('click',e=>{bal=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',bal);gB.visible=bal&&floor!=='1';box;});
+
+/* ===== 歩いて見るモード ===== */
+const EYE=1.5,RAD=.18,SPD=1.5;
+const P={x:0,z:0,feet:F1,lv:1,yaw:Math.PI,pitch:0};
+let walking=false;
+const toG=(x,z)=>[x/M+4,5.5-z/M];
+const hit=(x,z,feet)=>{for(const c of cols){
+ if(c.t<feet+.3||c.b>feet+1.7)continue;
+ const nx=Math.max(c.x1,Math.min(x,c.x2)),nz=Math.max(c.z1,Math.min(z,c.z2));
+ if((nx-x)**2+(nz-z)**2<RAD*RAD)return true;}return false;};
+const inHouse=(gx,gy)=>(gx>0&&gx<4&&gy>0&&gy<11)||(gx>=4&&gx<8&&gy>1&&gy<11);
+const inStair=(gx,gy)=>gx>2&&gx<3&&gy>5.95&&gy<9.05;
+const stairH=gy=>F1+(9-gy)/3*(F2-F1);
+function target(gx,gy){
+ if(P.lv==='s')return stairH(Math.max(6,Math.min(9,gy)));
+ if(P.lv===2)return F2;
+ if(inHouse(gx,gy))return F1;
+ if(gx>5&&gx<8&&gy>=11&&gy<12)return F1-.16;
+ return .01;
+}
+function updLevel(){
+ const [gx,gy]=toG(P.x,P.z),st=inStair(gx,gy);
+ if(P.lv===1&&st&&gy>8.2)P.lv='s';
+ else if(P.lv===2&&st&&gy<6.8)P.lv='s';
+ else if(P.lv==='s'&&!st){
+  if(gy>=9||P.feet<F1+.7)P.lv=1;
+  else if(gy<=6||P.feet>F2-.7)P.lv=2;
+  else return false;}
+ return true;
+}
+function move(dx,dz){
+ const ox=P.x,oz=P.z,ol=P.lv;
+ if(!hit(P.x+dx,P.z,P.feet))P.x+=dx;
+ if(!hit(P.x,P.z+dz,P.feet))P.z+=dz;
+ if(!updLevel()){P.x=ox;P.z=oz;P.lv=ol;}
+}
+const spots={
+ genkan:[6.3,10.3,1,4.5,6],ldk:[.7,.6,1,6,3.2],stair:[3.5,10.3,1,2.5,7],
+ hall2:[3.5,6.6,2,3.5,3],bed:[3.3,4.4,2,1,1.5]
+};
+function place(gx,gy,lv,tx,ty){
+ P.x=X(gx);P.z=Z(gy);P.lv=lv;P.feet=lv===2?F2:F1;P.pitch=0;
+ const dx=X(tx)-P.x,dz=Z(ty)-P.z;P.yaw=Math.atan2(-dx,-dz);
+ mapLv=lv===2?2:1;
+}
+function enterWalk(){
+ walking=true;document.body.classList.add('walking');ctl.enabled=false;tw=null;
+ g1.visible=g2.visible=gR.visible=true;gB.visible=bal;
+ cam.fov=innerWidth<innerHeight?75:68;cam.updateProjectionMatrix();
+ place(...spots.genkan);hemi.intensity=1.05;
+}
+function exitWalk(){
+ if(vr)setVR(false);
+ walking=false;document.body.classList.remove('walking');ctl.enabled=true;
+ hemi.intensity=.75;size();setF('all');go('bird',true);
+}
+document.getElementById('goWalk').addEventListener('click',enterWalk);
+document.getElementById('exitWalk').addEventListener('click',exitWalk);
+document.getElementById('spots').addEventListener('click',e=>{const b=e.target.closest('button');if(b)place(...spots[b.dataset.s]);});
+
+/* キーボード */
+const keys=new Set();
+addEventListener('keydown',e=>{if(!walking)return;keys.add(e.key.toLowerCase());if(e.key.startsWith('Arrow'))e.preventDefault();});
+addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+addEventListener('blur',()=>keys.clear());
+
+/* ドラッグで見回す */
+let look=null;
+cv.addEventListener('pointerdown',e=>{if(!walking)return;look={id:e.pointerId,x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointermove',e=>{if(!look||e.pointerId!==look.id)return;
+ P.yaw+=(e.clientX-look.x)*.004;P.pitch=Math.max(-1.2,Math.min(1.2,P.pitch-(e.clientY-look.y)*.004));
+ look.x=e.clientX;look.y=e.clientY;});
+const endLook=e=>{if(look&&e.pointerId===look.id)look=null;};
+cv.addEventListener('pointerup',endLook);cv.addEventListener('pointercancel',endLook);
+
+/* スティック */
+const joy=document.getElementById('joy'),knob=document.getElementById('knob');
+let J={x:0,y:0,id:null};
+const joyAt=e=>{const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+ let dx=(e.clientX-cx)/(r.width/2),dy=(e.clientY-cy)/(r.height/2);const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l;}
+ J.x=dx;J.y=dy;knob.style.transform=`translate(${dx*35}px,${dy*35}px)`;};
+joy.addEventListener('pointerdown',e=>{J.id=e.pointerId;joy.setPointerCapture(e.pointerId);joyAt(e);});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===J.id)joyAt(e);});
+const joyEnd=e=>{if(e.pointerId!==J.id)return;J={x:0,y:0,id:null};knob.style.transform='';};
+joy.addEventListener('pointerup',joyEnd);joy.addEventListener('pointercancel',joyEnd);
+
+/* ミニマップ */
+const mp=document.getElementById('map'),mx=mp.getContext('2d'),cap=document.getElementById('mapcap');
+let mapLv=1;
+const MS=300/9.4,mX=gx=>(gx+.7)*MS,mY=gy=>(12.4-gy)*MS;
+function drawMap(){
+ const lv=P.lv===2||(P.lv==='s'&&P.feet>(F1+F2)/2)?2:1;mapLv=lv;
+ cap.textContent=lv===2?'2階':'1階';
+ mx.clearRect(0,0,300,420);
+ mx.fillStyle=dark?'#2c343b':'#f3efe6';
+ (lv===1?[[0,0,4,11],[4,1,8,11]]:[[0,1,4,11],[4,4,8,10],[0,0,4,1]]).forEach(([a,b,c,d])=>mx.fillRect(mX(a),mY(d),(c-a)*MS,(d-b)*MS));
+ mx.fillStyle=dark?'#3a4a55':'#d9e6ee';mx.fillRect(mX(2),mY(9),MS,3*MS);
+ for(const c of cols){if(c.lv!==lv||c.b>(lv===2?F2:F1)+1.8)continue;
+  const [ax,ay]=toG(c.x1,c.z2),[bx,by]=toG(c.x2,c.z1);
+  mx.fillStyle=c.gl?'#5aa0c8':(dark?'#e8ecef':'#2a2e31');
+  mx.fillRect(mX(ax),mY(by),Math.max(2,(bx-ax)*MS),Math.max(2,(by-ay)*MS));}
+ const [gx,gy]=toG(P.x,P.z),px=mX(gx),py=mY(gy);
+ mx.save();mx.translate(px,py);mx.rotate(-P.yaw);
+ mx.fillStyle='rgba(200,80,45,.22)';mx.beginPath();mx.moveTo(0,0);mx.arc(0,0,60,-Math.PI/2-.6,-Math.PI/2+.6);mx.fill();
+ mx.fillStyle='#c8502d';mx.beginPath();mx.arc(0,0,9,0,7);mx.fill();
+ mx.restore();
+}
+mp.addEventListener('pointerdown',e=>{
+ const r=mp.getBoundingClientRect(),gx=(e.clientX-r.left)/r.width*300/MS-.7,gy=12.4-(e.clientY-r.top)/r.height*420/MS;
+ const lv=mapLv,x=X(gx),z=Z(gy),feet=lv===2?F2:F1;
+ const ok=lv===2?(gx>0&&gx<8&&gy>1&&gy<11&&!(gx>4&&gy<4)&&!(gx>4&&gy>10)&&!inStair(gx,gy)):true;
+ if(!ok||hit(x,z,feet)||inStair(gx,gy))return;
+ P.x=x;P.z=z;P.lv=lv===2?2:1;P.feet=lv===2?F2:target(gx,gy);
+});
+
+/* ===== VRモード（左右2画面）とゲームパッド ===== */
+const stereo=new THREE.StereoCamera();stereo.eyeSep=.064;
+let vr=false,padPrev=[],spotI=0,padSt='';
+const dzn=v=>Math.abs(v||0)<.15?0:v;
+function setVR(on){
+ if(on&&!walking)enterWalk();
+ vr=on;recenter=true;document.body.classList.toggle('vr',on);
+ try{if(on&&!document.fullscreenElement&&document.documentElement.requestFullscreen){document.documentElement.requestFullscreen().then(()=>{try{screen.orientation.lock('landscape').catch(()=>{});}catch(e){}}).catch(()=>{});}
+  if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});}catch(e){}
+ size();
+}
+function pad(){
+ let g=null,st='';
+ if(!navigator.getGamepads)st='このブラウザはコントローラーに未対応';
+ else try{for(const q of navigator.getGamepads())if(q&&q.connected){g=q;break;}st=g?'接続中: '+g.id.slice(0,40)+(g.mapping==='standard'?'':'（非標準の割り当て）'):'未検出（コントローラーのボタンを押してください）';}catch(e){st='ページ内で使用がブロックされています（'+e.name+'）';}
+ if(st!==padSt){padSt=st;const el=document.getElementById('padst');if(el)el.textContent='コントローラー: '+st;}
+ if(!g)return null;
+ const pr=padPrev,b=g.buttons.map(x=>x.pressed),hit1=i=>b[i]&&!pr[i];padPrev=b;
+ if(hit1(9)){if(!walking)setVR(true);else setVR(!vr);}
+ if(walking&&(hit1(4)||hit1(5))){const n=Object.keys(spots);spotI=(spotI+(hit1(5)?1:n.length-1))%n.length;place(...spots[n[spotI]]);}
+ if(walking&&hit1(8))exitWalk();
+ if(hit1(10)||hit1(11))recenter=true;
+ return g;
+}
+function render(){
+ if(!vr){R.render(S,cam);return;}
+ cam.updateMatrixWorld();stereo.update(cam);
+ const w=innerWidth/2,h=innerHeight;R.setScissorTest(true);
+ R.setScissor(0,0,w,h);R.setViewport(0,0,w,h);R.render(S,stereo.cameraL);
+ R.setScissor(w,0,w,h);R.setViewport(w,0,w,h);R.render(S,stereo.cameraR);
+ R.setScissorTest(false);R.setViewport(0,0,innerWidth,innerHeight);
+}
+document.getElementById('vrBtn').addEventListener('click',()=>setVR(true));
+document.getElementById('vrExit').addEventListener('click',()=>setVR(false));
+addEventListener('gamepadconnected',()=>pad());
+
+/* 傾きセンサー（VRモードで頭の向きに追従） */
+let ori=null,oriOK=false,recenter=true,yawOff=0,lastYaw=0;
+const UP=new THREE.Vector3(0,1,0),ZEE=new THREE.Vector3(0,0,1),qS=new THREE.Quaternion(),qX=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),qD=new THREE.Quaternion(),qY=new THREE.Quaternion(),eD=new THREE.Euler(),eA=new THREE.Euler();
+const oriEl=document.getElementById('orist');
+const oriSet=t=>{if(oriEl)oriEl.textContent='傾きセンサー: '+t;};
+oriSet('未検出（スマホを少し動かしてください）');
+addEventListener('deviceorientation',e=>{if(e.alpha==null&&e.beta==null)return;ori=e;if(!oriOK){oriOK=true;oriSet('使えます（VRモードで頭の向きに追従）');}});
+/* 予備：Generic Sensor API（向きを直接クォータニオンで受け取る） */
+let sen=null,senQ=null,senErr='';
+try{if('RelativeOrientationSensor' in window){
+ sen=new RelativeOrientationSensor({frequency:60,referenceFrame:'screen'});
+ sen.addEventListener('reading',()=>{senQ=sen.quaternion;if(!oriOK){oriOK=true;oriSet('使えます（VRモードで頭の向きに追従）');}});
+ sen.addEventListener('error',e=>{senErr=(e.error&&e.error.name)||'error';});
+ sen.start();}}catch(e){senErr=e.name||'error';}
+setTimeout(async()=>{if(oriOK)return;
+ let perm='';try{const r=await Promise.all(['accelerometer','gyroscope'].map(n=>navigator.permissions.query({name:n})));perm=r.map(x=>x.state).join('/');}catch(e){}
+ if(!window.isSecureContext)oriSet('使えません（https のページではないため。GitHub Pages などで開いてください）');
+ else if(perm.includes('denied')||senErr==='NotAllowedError')oriSet('使えません（センサーの使用が拒否されています。'+location.protocol+' のページでは許可できないことがあります）');
+ else if(!('DeviceOrientationEvent' in window)&&!sen)oriSet('使えません（このブラウザは傾きセンサーに未対応）');
+ else oriSet('使えません（センサーから値が届きません。詳細: '+location.protocol+' / 権限 '+(perm||'不明')+(senErr?' / '+senErr:'')+'）');},4000);
+function devQ(){
+ if(senQ){qD.fromArray(senQ).premultiply(qX);return qD;}
+ const d=Math.PI/180,o=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*d;
+ eD.set((ori.beta||0)*d,(ori.alpha||0)*d,-(ori.gamma||0)*d,'YXZ');qD.setFromEuler(eD).multiply(qX).multiply(qS.setFromAxisAngle(ZEE,-o));return qD;}
+function aim(){
+ if(vr&&oriOK&&(ori||senQ)){const q=devQ();eA.setFromQuaternion(q,'YXZ');
+  if(recenter){yawOff=P.yaw-eA.y;recenter=false;}else yawOff+=P.yaw-lastYaw;
+  qY.setFromAxisAngle(UP,yawOff);cam.quaternion.copy(qY).multiply(q);
+  eA.setFromQuaternion(cam.quaternion,'YXZ');P.yaw=eA.y;P.pitch=-eA.x;lastYaw=P.yaw;}
+ else{cam.rotation.set(-P.pitch,P.yaw,0,'YXZ');lastYaw=P.yaw;recenter=true;}
+}
+
+function walkStep(dt){
+ let f=0,s=0,turn=0;
+ if(keys.has('w')||keys.has('arrowup'))f+=1;
+ if(keys.has('s')||keys.has('arrowdown'))f-=1;
+ if(keys.has('a'))s-=1;if(keys.has('d'))s+=1;
+ if(keys.has('arrowleft'))turn+=1;if(keys.has('arrowright'))turn-=1;
+ f-=J.y;s+=J.x*.8;
+ const G=pad();let run=false;
+ if(G){f-=dzn(G.axes[1]);s+=dzn(G.axes[0]);turn-=dzn(G.axes[2])*1.4;P.pitch=Math.max(-1.2,Math.min(1.2,P.pitch-dzn(G.axes[3])*dt*1.6));run=!!(G.buttons[7]&&G.buttons[7].pressed);}
+ f=Math.max(-1,Math.min(1,f));s=Math.max(-1,Math.min(1,s));
+ P.yaw+=turn*dt*1.6;
+ const sp=SPD*(keys.has('shift')||run?2:1)*dt,sy=Math.sin(P.yaw),cy=Math.cos(P.yaw);
+ const dx=(-sy*f+cy*s)*sp,dz=(-cy*f-sy*s)*sp;
+ if(dx||dz){const n=Math.ceil(Math.hypot(dx,dz)/.05);for(let i=0;i<n;i++)move(dx/n,dz/n);}
+ const [gx,gy]=toG(P.x,P.z),t=target(gx,gy);
+ P.feet+=(t-P.feet)*Math.min(1,dt*(P.lv==='s'?20:10));
+ cam.position.set(P.x,P.feet+EYE,P.z);
+ aim();
+ drawMap();
+}
+
+const size=()=>{const w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect=vr?w/2/h:w/h;cam.fov=vr?80:walking?(w<h?75:68):(w<h?60:45);cam.updateProjectionMatrix();};
+addEventListener('resize',size);size();
+go('bird',true);
+document.getElementById('load').remove();
+let last=performance.now();
+const loop=()=>{
+ const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
+ if(walking){walkStep(dt);render();requestAnimationFrame(loop);return;}
+ pad();
+ if(tw){const k=Math.min(1,(performance.now()-tw.s)/900),e=k<.5?2*k*k:1-((-2*k+2)**2)/2;
+  cam.position.lerpVectors(tw.p0,tw.p1,e);ctl.target.lerpVectors(tw.t0,tw.t1,e);if(k===1)tw=null;}
+ ctl.update();R.render(S,cam);requestAnimationFrame(loop);
+};
+loop();
+}
+</script>
+</body>
+</html>
